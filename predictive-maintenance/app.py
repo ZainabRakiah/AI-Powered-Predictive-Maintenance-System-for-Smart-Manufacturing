@@ -1,3 +1,4 @@
+import math
 import os
 from pathlib import Path
 
@@ -51,12 +52,8 @@ def home():
 @app.route("/predict", methods=["POST"])
 def predict():
     payload = request.get_json(silent=True)
-    if not payload:
-        return jsonify({"error": "Expected JSON body"}), 400
-
-    artifact = load_artifact()
-    feature_cols = artifact["feature_cols"]
-    model = artifact["model"]
+    if not isinstance(payload, dict) or not payload:
+        return jsonify({"error": "Expected JSON object"}), 400
 
     row = {}
     for json_key, col_name in JSON_TO_COL.items():
@@ -68,11 +65,19 @@ def predict():
                 return jsonify({"error": 'type must be "L", "M", or "H"'}), 400
             row[col_name] = val
         else:
-            try:
-                row[col_name] = float(val)
-            except (TypeError, ValueError):
+            if isinstance(val, bool):
                 return jsonify({"error": f"Invalid number for {json_key}"}), 400
+            try:
+                number = float(val)
+            except (TypeError, ValueError, OverflowError):
+                return jsonify({"error": f"Invalid number for {json_key}"}), 400
+            if not math.isfinite(number):
+                return jsonify({"error": f"Invalid number for {json_key}"}), 400
+            row[col_name] = number
 
+    artifact = load_artifact()
+    feature_cols = artifact["feature_cols"]
+    model = artifact["model"]
     X = pd.DataFrame([row])[feature_cols]
     proba = float(model.predict_proba(X)[0, 1])
     pred = int(proba >= 0.5)
